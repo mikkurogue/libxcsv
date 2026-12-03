@@ -1,5 +1,5 @@
 //! Demonstrates connecting libxcsv conversion output to an asynchronous
-//! consumer (an "upload") through a bounded channel — the sync→async bridge.
+//! consumer (an "upload") through a bounded channel - the sync→async bridge.
 //!
 //! Architecture:
 //!
@@ -17,7 +17,7 @@
 //!
 //! - **Backpressure**: the channel has capacity 2. When the (deliberately
 //!   slow) upload can't keep up, `blocking_send` blocks the conversion worker
-//!   — CSV chunks never accumulate without bound.
+//!   - CSV chunks never accumulate without bound.
 //! - **Error propagation, consumer → producer**: with `--fail-upload`, the
 //!   upload task drops its receiver on the first chunk; the writer observes
 //!   the closed channel and aborts the conversion with an I/O error.

@@ -1,6 +1,6 @@
 //! Workbook input: generic seekable XLSX opening, metadata, and CSV export.
 //!
-//! [`Workbook::open`] accepts any `R: Read + Seek` — local files, in-memory
+//! [`Workbook::open`] accepts any `R: Read + Seek` - local files, in-memory
 //! cursors, or custom seekable readers over remote storage. The ZIP archive is
 //! operated on directly; libxcsv never assumes a filesystem.
 //!
@@ -131,7 +131,7 @@ pub struct SheetInfo {
 
 /// Resource limits applied during conversion.
 ///
-/// Limits fail explicitly with [`Error::LimitExceeded`] — data is never
+/// Limits fail explicitly with [`Error::LimitExceeded`] - data is never
 /// silently truncated. Defaults are generous multiples of Excel's own maximums
 /// (1,048,576 rows × 16,384 columns; 32,767 characters per cell), so ordinary
 /// workbooks never hit them while zip bombs and malformed files fail fast.

@@ -2,7 +2,7 @@
 //!
 //! Rows are parsed event-by-event and written incrementally; the worksheet is
 //! never materialized in memory. Memory use is bounded by the XML scratch
-//! buffer, the current row, the current cell, and the CSV writer buffer — all
+//! buffer, the current row, the current cell, and the CSV writer buffer - all
 //! configurable via [`crate::workbook::Options`].
 
 use std::io::{BufRead, Write};

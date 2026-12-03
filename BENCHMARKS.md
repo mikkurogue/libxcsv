@@ -3,7 +3,7 @@
 Measurements for the streaming conversion engine, taken with the tools in
 `examples/`: `gen_xlsx` builds synthetic workbooks and `bench_convert` converts
 one worksheet while recording elapsed time and peak RSS (Linux `VmHWM`, i.e.
-the process-wide high-water mark — it includes ZIP decompression and the
+the process-wide high-water mark - it includes ZIP decompression and the
 shared-string table).
 
 ## Methodology
@@ -22,7 +22,7 @@ target/release/examples/bench_convert bench/rows-heavy.xlsx
 
 Defaults apply unless noted: 256 KiB read buffer, 256 KiB XML scratch buffer,
 256 KiB CSV writer buffer, default resource limits. Numbers below were taken on
-Linux x86_64; absolute times vary by machine — the *ratios* are the point.
+Linux x86_64; absolute times vary by machine - the *ratios* are the point.
 
 ## Results
 
@@ -43,7 +43,7 @@ Linux x86_64; absolute times vary by machine — the *ratios* are the point.
    profile uses the default `InMemorySharedStrings`, which holds the whole
    table in RAM: 204 MB of unique strings → ~208 MB peak. This is the expected
    behaviour of the in-memory strategy and is why [`SharedStringResolver`]
-   exists as an abstraction — a disk-backed resolver can trade that memory for
+   exists as an abstraction - a disk-backed resolver can trade that memory for
    resolution latency.
 
 3. **Slow writers do not cause unbounded buffering.** The CSV writer flushes

@@ -1,9 +1,9 @@
 # Changelog
 
-## [0.2.0] — 2026-12-03
+## [0.2.0] - 2026-12-03
 
 **Storage-agnostic streaming engine.** libxcsv now accepts any `Read + Seek`
-input and writes to any `Write` output — no filesystem assumption, no async
+input and writes to any `Write` output - no filesystem assumption, no async
 runtime, no cloud SDKs. The crate is renamed to `libxcsv` on crates.io; the
 installed binary is still `xcsv`.
 
@@ -24,22 +24,22 @@ The free-function API is replaced by a `Workbook`-centric API. `parse_styles`,
 
 ### Added
 
-- `Workbook::open(reader)` / `open_with(reader, options)` — open from any
+- `Workbook::open(reader)` / `open_with(reader, options)` - open from any
   `R: Read + Seek` (file, `Cursor<Vec<u8>>`, custom seekable reader over
   remote storage).
-- `Workbook::export_sheet(index, writer)` — incremental CSV serialization to
+- `Workbook::export_sheet(index, writer)` - incremental CSV serialization to
   any `W: Write`; the CSV output is never materialized in memory, and a
   blocking writer provides natural backpressure.
 - `SharedStringResolver` trait + `InMemorySharedStrings` default
   implementation. Out-of-range string indexes resolve to an empty string
   (lenient, matching 0.1.x output).
-- `Options` — delimiter, per-stage buffer sizes (256 KiB default), and
+- `Options` - delimiter, per-stage buffer sizes (256 KiB default), and
   `Limits`: decompressed part size, cell size, shared-string size, row/column
   bounds, XML nesting depth, and sheet count. Every limit fails explicitly
   with `Error::LimitExceeded`; data is never silently truncated.
 - Typed `Error` enum (`Xml`, `Zip`, `Io`, `Csv`, `MissingPart`,
   `UnknownSheet`, `LimitExceeded`).
-- `examples/channel_writer.rs` — runnable sync→async bridge: bounded
+- `examples/channel_writer.rs` - runnable sync→async bridge: bounded
   `tokio::sync::mpsc` channel, backpressure, cancellation, and failure
   propagation in both directions. `tokio` is a dev-dependency only; the
   library itself has no runtime dependency.
@@ -51,7 +51,7 @@ The free-function API is replaced by a `Workbook`-centric API. `parse_styles`,
 ### Changed
 
 - `sharedStrings.xml` and `styles.xml` load lazily on first export and are
-  cached — listing sheets never pays for them.
+  cached - listing sheets never pays for them.
 - ZIP entry reads, XML parsing, and CSV writing each use a configurable
   256 KiB buffer (previously 8 KiB defaults).
 - README rewritten library-first; CLI documentation demoted to a section.

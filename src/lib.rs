@@ -5,7 +5,7 @@
 //! neither the worksheet nor the CSV output is ever materialized in full.
 //!
 //! The library is storage-agnostic and synchronous. It accepts any
-//! `Read + Seek` input and any `Write` output — no filesystem assumption, no
+//! `Read + Seek` input and any `Write` output - no filesystem assumption, no
 //! async runtime, no cloud SDKs. Applications adapt their storage (files,
 //! buffers, S3/Azure-backed readers, bounded-channel writers) to std I/O
 //! traits.
@@ -13,12 +13,12 @@
 //! # Quick start
 //!
 //! ```
-//! // From any seekable reader — a file here, but a Cursor or custom
+//! // From any seekable reader - a file here, but a Cursor or custom
 //! // Read + Seek implementation works identically:
 //! let file = std::fs::File::open("tests/fixtures/simple.xlsx")?;
 //! let mut workbook = libxcsv::Workbook::open(file)?;
 //!
-//! // To any writer — an in-memory buffer here:
+//! // To any writer - an in-memory buffer here:
 //! let mut out = Vec::new();
 //! workbook.export_sheet(0, &mut out)?;
 //!

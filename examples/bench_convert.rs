@@ -1,5 +1,5 @@
 //! Converts one worksheet and reports elapsed time, bytes produced, and peak
-//! RSS — a lightweight, self-contained benchmark runner.
+//! RSS - a lightweight, self-contained benchmark runner.
 //!
 //! Usage:
 //!
