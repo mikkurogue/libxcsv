@@ -1,6 +1,6 @@
 [package]
 name = "libxcsv"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 repository = "https://github.com/mikkurogue/libxcsv"
 description = "Streaming XLSX-to-CSV conversion engine: Read + Seek in, Write out, bounded memory"

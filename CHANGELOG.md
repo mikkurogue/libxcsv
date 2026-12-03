@@ -1,6 +1,14 @@
 # Changelog
 
-## [0.2.0] - 2026-12-03
+## [0.2.1] — 2026-12-03
+
+Docs-only refresh: neutralized README (removed the calamine comparison),
+replaced em-dashes with regular dashes across the README, CHANGELOG,
+BENCHMARKS, crate docs, and examples. No code changes.
+
+[0.2.1]: https://github.com/mikkurogue/libxcsv/releases/tag/v0.2.1
+
+## [0.2.0] — 2026-12-03
 
 **Storage-agnostic streaming engine.** libxcsv now accepts any `Read + Seek`
 input and writes to any `Write` output - no filesystem assumption, no async
