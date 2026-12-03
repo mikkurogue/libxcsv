@@ -1,6 +1,6 @@
 # libxcsv
 
-[![build](https://github.com/mikkurogue/xcsv/actions/workflows/rust.yml/badge.svg)](https://github.com/mikkurogue/xcsv/actions/workflows/rust.yml)
+[![build](https://github.com/mikkurogue/libxcsv/actions/workflows/rust.yml/badge.svg)](https://github.com/mikkurogue/libxcsv/actions/workflows/rust.yml)
 
 **A streaming XLSX→CSV conversion engine.** `Read + Seek` in, `Write` out, bounded memory, synchronous — no async runtime, no cloud SDKs.
 
