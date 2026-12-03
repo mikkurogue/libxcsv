@@ -1,5 +1,7 @@
 /target
 /out
 /out_large
+/bench
 **/*.xlsx
 **/*.csv
+!tests/fixtures/*.xlsx

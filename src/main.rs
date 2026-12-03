@@ -4,15 +4,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use tracing::{debug, info, instrument, warn};
+use tracing::{debug, info, instrument};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
-use zip::read::ZipArchive;
 
-// Import functions from lib module
-use xcsv::{
-    export_sheet_xml_to_csv, parse_styles, parse_workbook, parse_workbook_rels,
-    read_shared_strings, to_lowercase_filename, StyleInfo,
-};
+// Import from the library
+use libxcsv::{to_lowercase_filename, Workbook};
 
 #[derive(Parser, Debug)]
 #[command(name = "xcsv", author, version, about = "Convert XLSX sheets to CSV", long_about = None)]
@@ -61,13 +57,13 @@ fn parse_delimiter(s: &str) -> Result<u8, String> {
 }
 
 #[instrument(level = "debug", skip(path), fields(path = %path.display()))]
-fn open_zip(path: &Path) -> Result<ZipArchive<BufReader<File>>> {
+fn open_workbook(path: &Path) -> Result<Workbook<BufReader<File>>> {
     debug!("Opening XLSX file");
     let file = File::open(path).with_context(|| format!("Failed to open {:?}", path))?;
-    let reader = BufReader::new(file);
-    let zip = ZipArchive::new(reader).context("Failed to read XLSX (zip) archive")?;
-    debug!(file_count = zip.len(), "Opened XLSX archive");
-    Ok(zip)
+    let workbook =
+        Workbook::open(BufReader::new(file)).context("Failed to read XLSX archive")?;
+    debug!(sheet_count = workbook.sheets().len(), "Opened XLSX archive");
+    Ok(workbook)
 }
 
 fn main() -> Result<()> {
@@ -76,9 +72,9 @@ fn main() -> Result<()> {
     // Initialize tracing based on --trace flag
     // Logs go to stderr to not interfere with stdout output
     let filter = if cli.trace {
-        EnvFilter::new("xcsv=debug")
+        EnvFilter::new("libxcsv=debug")
     } else {
-        EnvFilter::new("xcsv=warn")
+        EnvFilter::new("libxcsv=warn")
     };
 
     tracing_subscriber::registry()
@@ -87,103 +83,31 @@ fn main() -> Result<()> {
         .init();
 
     info!(xlsx_path = %cli.xlsx_path.display(), "Starting xcsv");
-    let mut zip = open_zip(&cli.xlsx_path)?;
+    let mut workbook = open_workbook(&cli.xlsx_path)?;
+
+    let sheet_names: Vec<String> = workbook
+        .sheets()
+        .iter()
+        .map(|s| s.name.clone())
+        .collect();
 
     match cli.command {
         Command::List => {
-            info!("Listing sheets");
-            // Stream-parse workbook rels
-            let rels_map = {
-                debug!("Parsing workbook relationships");
-                let f = zip
-                    .by_name("xl/_rels/workbook.xml.rels")
-                    .context("missing xl/_rels/workbook.xml.rels")?;
-                let reader = BufReader::new(f);
-                parse_workbook_rels(reader)?
-            };
-            // Stream-parse workbook
-            let (sheets, _) = {
-                debug!("Parsing workbook");
-                let f = zip
-                    .by_name("xl/workbook.xml")
-                    .context("missing xl/workbook.xml")?;
-                let reader = BufReader::new(f);
-                parse_workbook(reader, &rels_map)?
-            };
-
-            info!(sheet_count = sheets.len(), "Found sheets");
-            for s in sheets {
-                println!("{}", s.name);
+            info!(sheet_count = sheet_names.len(), "Found sheets");
+            for name in &sheet_names {
+                println!("{}", name);
             }
         }
         Command::Export { out_dir, delimiter } => {
-            info!(out_dir = %out_dir.display(), delimiter = ?char::from(delimiter), "Exporting sheets");
+            info!(out_dir = %out_dir.display(), delimiter = ?char::from(delimiter), sheet_count = sheet_names.len(), "Exporting sheets");
             std::fs::create_dir_all(&out_dir).context("create output directory")?;
 
-            // Stream-parse shared strings if present
-            let shared_strings: Vec<String> = if let Ok(f) = zip.by_name("xl/sharedStrings.xml") {
-                debug!("Parsing shared strings");
-                let reader = BufReader::new(f);
-                let strings = read_shared_strings(reader)?;
-                debug!(count = strings.len(), "Loaded shared strings");
-                strings
-            } else {
-                warn!("No shared strings found");
-                Vec::new()
-            };
-
-            // Stream-parse styles if present
-            let styles: Vec<StyleInfo> = if let Ok(f) = zip.by_name("xl/styles.xml") {
-                debug!("Parsing styles");
-                let reader = BufReader::new(f);
-                let s = parse_styles(reader)?;
-                debug!(count = s.len(), "Loaded styles");
-                s
-            } else {
-                warn!("No styles found");
-                Vec::new()
-            };
-
-            // Workbook rels and sheets
-            let rels_map = {
-                debug!("Parsing workbook relationships");
-                let f = zip
-                    .by_name("xl/_rels/workbook.xml.rels")
-                    .context("missing xl/_rels/workbook.xml.rels")?;
-                let reader = BufReader::new(f);
-                parse_workbook_rels(reader)?
-            };
-            let (sheets, is_1904) = {
-                debug!("Parsing workbook");
-                let f = zip
-                    .by_name("xl/workbook.xml")
-                    .context("missing xl/workbook.xml")?;
-                let reader = BufReader::new(f);
-                parse_workbook(reader, &rels_map)?
-            };
-
-            info!(
-                sheet_count = sheets.len(),
-                is_1904 = is_1904,
-                "Found sheets"
-            );
-            // Export each sheet
-            for sheet in &sheets {
-                debug!(sheet_name = %sheet.name, path = %sheet.path_in_zip, "Exporting sheet");
-                let filename = format!("{}.csv", to_lowercase_filename(&sheet.name));
-                let out_path = out_dir.join(&filename);
-                let f = zip
-                    .by_name(&sheet.path_in_zip)
-                    .with_context(|| format!("missing {}", sheet.path_in_zip))?;
-                let reader = BufReader::new(f);
-                export_sheet_xml_to_csv(
-                    reader,
-                    &shared_strings,
-                    &styles,
-                    is_1904,
-                    &out_path,
-                    delimiter,
-                )?;
+            for (index, name) in sheet_names.iter().enumerate() {
+                debug!(sheet_name = %name, "Exporting sheet");
+                let out_path = out_dir.join(format!("{}.csv", to_lowercase_filename(name)));
+                workbook
+                    .export_sheet_to_path(index, &out_path)
+                    .with_context(|| format!("exporting sheet {}", name))?;
                 info!(output = %out_path.display(), "Wrote CSV");
             }
         }
