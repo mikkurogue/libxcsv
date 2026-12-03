@@ -31,9 +31,3 @@ zip = { version = "9.4.0", default-features = false, features = ["deflate"] }
 # Example-only: demonstrates the sync→async bridge in examples/channel_writer.rs.
 # The library itself has no async runtime dependency.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
-
-# The profile that 'dist' will build with
-[profile.dist]
-inherits = "release"
-lto = "thin"
-
