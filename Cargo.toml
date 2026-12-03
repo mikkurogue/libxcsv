@@ -3,6 +3,11 @@ name = "libxcsv"
 version = "0.2.0"
 edition = "2024"
 repository = "https://github.com/mikkurogue/libxcsv"
+description = "Streaming XLSX-to-CSV conversion engine: Read + Seek in, Write out, bounded memory"
+license = "MIT"
+readme = "README.md"
+keywords = ["xlsx", "csv", "excel", "conversion", "spreadsheet"]
+categories = ["encoding", "parser-implementations"]
 
 [lib]
 name = "libxcsv"
