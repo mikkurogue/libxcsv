@@ -32,6 +32,10 @@ struct Args {
     /// Every Nth cell becomes a string cell (1 = all strings, 2 = half, ...)
     #[arg(long, default_value_t = 2)]
     string_every: u32,
+    /// Reference shared strings in pseudo-random order (worst case for
+    /// on-demand resolvers) instead of a fixed stride
+    #[arg(long)]
+    random_refs: bool,
     /// Output path
     #[arg(short, long, default_value = "gen.xlsx")]
     out: String,
@@ -95,7 +99,17 @@ fn main() -> anyhow::Result<()> {
             let cell_ref = cell_ref(row + 1, col + 1);
             if row == 0 || (col % args.string_every.max(1)) == 0 {
                 // Shared-string cell
-                let idx = if row == 0 { col } else { (row * 31 + col) % args.strings };
+                let idx = if row == 0 {
+                    col
+                } else if args.random_refs {
+                    // splitmix-style hash: deterministic, well spread.
+                    let mut z = ((row as u64) << 32 | col as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                    ((z ^ (z >> 31)) % args.strings as u64) as u32
+                } else {
+                    (row * 31 + col) % args.strings
+                };
                 let _ = write!(row_xml, r#"<c r="{}" t="s"><v>{}</v></c>"#, cell_ref, idx);
             } else {
                 let value = row as f64 * 1.5 + col as f64;

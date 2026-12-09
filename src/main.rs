@@ -8,7 +8,7 @@ use tracing::{debug, info, instrument};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 // Import from the library
-use libxcsv::{to_lowercase_filename, Workbook};
+use libxcsv::{to_lowercase_filename, Options, SharedStringsMode, Workbook};
 
 #[derive(Parser, Debug)]
 #[command(name = "xcsv", author, version, about = "Convert XLSX sheets to CSV", long_about = None)]
@@ -37,6 +37,10 @@ enum Command {
         /// CSV delimiter character
         #[arg(short, long, value_name = "DELIMITER", default_value = ",", value_parser = parse_delimiter)]
         delimiter: u8,
+        /// Spill shared strings to a temporary file instead of holding them in
+        /// memory (lower peak memory for workbooks with large string tables)
+        #[arg(long)]
+        low_memory: bool,
     },
 }
 
@@ -57,11 +61,11 @@ fn parse_delimiter(s: &str) -> Result<u8, String> {
 }
 
 #[instrument(level = "debug", skip(path), fields(path = %path.display()))]
-fn open_workbook(path: &Path) -> Result<Workbook<BufReader<File>>> {
+fn open_workbook(path: &Path, options: Options) -> Result<Workbook<BufReader<File>>> {
     debug!("Opening XLSX file");
     let file = File::open(path).with_context(|| format!("Failed to open {:?}", path))?;
-    let workbook =
-        Workbook::open(BufReader::new(file)).context("Failed to read XLSX archive")?;
+    let workbook = Workbook::open_with(BufReader::new(file), options)
+        .context("Failed to read XLSX archive")?;
     debug!(sheet_count = workbook.sheets().len(), "Opened XLSX archive");
     Ok(workbook)
 }
@@ -83,7 +87,19 @@ fn main() -> Result<()> {
         .init();
 
     info!(xlsx_path = %cli.xlsx_path.display(), "Starting xcsv");
-    let mut workbook = open_workbook(&cli.xlsx_path)?;
+    let options = match cli.command {
+        Command::List => Options::default(),
+        Command::Export { delimiter, low_memory, .. } => Options {
+            delimiter,
+            shared_strings: if low_memory {
+                SharedStringsMode::Streaming
+            } else {
+                SharedStringsMode::InMemory
+            },
+            ..Options::default()
+        },
+    };
+    let mut workbook = open_workbook(&cli.xlsx_path, options)?;
 
     let sheet_names: Vec<String> = workbook
         .sheets()
@@ -98,7 +114,7 @@ fn main() -> Result<()> {
                 println!("{}", name);
             }
         }
-        Command::Export { out_dir, delimiter } => {
+        Command::Export { out_dir, delimiter, .. } => {
             info!(out_dir = %out_dir.display(), delimiter = ?char::from(delimiter), sheet_count = sheet_names.len(), "Exporting sheets");
             std::fs::create_dir_all(&out_dir).context("create output directory")?;
 

@@ -16,7 +16,10 @@ use zip::read::{ZipArchive, ZipFile};
 use zip::result::ZipError;
 
 use crate::error::{Error, Result};
-use crate::shared_strings::{read_shared_strings, InMemorySharedStrings, SharedStringResolver};
+use crate::shared_strings::{
+    parse_shared_strings, read_shared_strings, InMemorySharedStrings, SharedStringResolver,
+    SharedStringsMode, StreamingSharedStrings,
+};
 use crate::styles::{parse_styles, StyleInfo};
 use crate::worksheet::export_sheet_xml;
 
@@ -184,6 +187,10 @@ pub struct Options {
     pub xml_buffer_size: usize,
     /// Capacity of the CSV writer's internal buffer.
     pub csv_buffer_size: usize,
+    /// How the shared-string table is loaded when no resolver was supplied
+    /// via [`Workbook::with_shared_strings`]. Defaults to
+    /// [`SharedStringsMode::InMemory`].
+    pub shared_strings: SharedStringsMode,
 }
 
 impl Default for Options {
@@ -195,6 +202,7 @@ impl Default for Options {
             read_buffer_size: 256 * KIB,
             xml_buffer_size: 256 * KIB,
             csv_buffer_size: 256 * KIB,
+            shared_strings: SharedStringsMode::default(),
         }
     }
 }
@@ -265,11 +273,30 @@ impl<R: Read + Seek> Workbook<R> {
     }
 
     /// Replaces the shared-string resolver with a custom implementation
-    /// (e.g. disk-backed). Call before the first export; once loaded, the
-    /// cached resolver takes precedence only if none was supplied.
+    /// (e.g. disk-backed). Takes precedence over
+    /// [`Options::shared_strings`]; any previously loaded resolver is dropped.
     pub fn with_shared_strings(&mut self, resolver: Box<dyn SharedStringResolver>) -> &mut Self {
         self.shared_strings = Some(resolver);
         self
+    }
+
+    /// Streams every entry of `xl/sharedStrings.xml` to `f`, in index order
+    /// (the first call is index 0, and so on). Workbooks without a
+    /// shared-string part make no calls.
+    ///
+    /// This is the building block for custom resolvers: feed each string into
+    /// your own store, then install it with [`Workbook::with_shared_strings`].
+    /// Part-size and [`Limits::max_shared_string_bytes`] limits apply; an
+    /// error returned by `f` aborts parsing and is returned as-is.
+    pub fn for_each_shared_string<F>(&mut self, f: F) -> Result<()>
+    where
+        F: FnMut(&str) -> Result<()>,
+    {
+        let max = self.options.limits.max_shared_string_bytes;
+        if let Some(reader) = open_optional_part(&mut self.zip, SHARED_STRINGS_PART, &self.options)? {
+            parse_shared_strings(reader, max, f)?;
+        }
+        Ok(())
     }
 
     /// Exports the worksheet at `index` as CSV to `writer`.
@@ -309,24 +336,21 @@ impl<R: Read + Seek> Workbook<R> {
     }
 
     fn ensure_shared_strings(&mut self) -> Result<()> {
-        if self.shared_strings.is_none() {
-            let resolver: Box<dyn SharedStringResolver> =
-                match self.zip.by_name("xl/sharedStrings.xml") {
-                    Ok(entry) => {
-                        let reader = BufReader::with_capacity(
-                            self.options.read_buffer_size,
-                            LimitedReader::new(entry, self.options.limits.max_unpacked_part_bytes),
-                        );
-                        Box::new(read_shared_strings(
-                            reader,
-                            self.options.limits.max_shared_string_bytes,
-                        )?)
-                    }
-                    Err(ZipError::FileNotFound) => Box::new(InMemorySharedStrings::empty()),
-                    Err(e) => return Err(e.into()),
-                };
-            self.shared_strings = Some(resolver);
+        if self.shared_strings.is_some() {
+            return Ok(());
         }
+        let max = self.options.limits.max_shared_string_bytes;
+        let resolver: Box<dyn SharedStringResolver> =
+            match open_optional_part(&mut self.zip, SHARED_STRINGS_PART, &self.options)? {
+                None => Box::new(InMemorySharedStrings::empty()),
+                Some(reader) => match self.options.shared_strings {
+                    SharedStringsMode::InMemory => Box::new(read_shared_strings(reader, max)?),
+                    SharedStringsMode::Streaming => {
+                        Box::new(StreamingSharedStrings::from_xml(reader, max)?)
+                    }
+                },
+            };
+        self.shared_strings = Some(resolver);
         Ok(())
     }
 
@@ -346,17 +370,32 @@ impl<R: Read + Seek> Workbook<R> {
     }
 }
 
-/// Opens a ZIP part, enforcing the unpacked-size limit, wrapped in a bounded
-/// buffered reader.
+const SHARED_STRINGS_PART: &str = "xl/sharedStrings.xml";
+
+type PartReader<'a, R> = BufReader<LimitedReader<ZipFile<'a, R>>>;
+
+/// Opens a required ZIP part; a missing part is [`Error::MissingPart`].
 fn open_part<'a, R: Read + Seek>(
     zip: &'a mut ZipArchive<R>,
     name: &str,
     options: &Options,
-) -> Result<BufReader<LimitedReader<ZipFile<'a, R>>>> {
-    let entry = zip.by_name(name).map_err(|e| match e {
-        ZipError::FileNotFound => Error::MissingPart { name: name.to_string() },
-        other => other.into(),
-    })?;
+) -> Result<PartReader<'a, R>> {
+    open_optional_part(zip, name, options)?
+        .ok_or_else(|| Error::MissingPart { name: name.to_string() })
+}
+
+/// Opens a ZIP part, enforcing the unpacked-size limit, wrapped in a bounded
+/// buffered reader. A missing part is `Ok(None)`.
+fn open_optional_part<'a, R: Read + Seek>(
+    zip: &'a mut ZipArchive<R>,
+    name: &str,
+    options: &Options,
+) -> Result<Option<PartReader<'a, R>>> {
+    let entry = match zip.by_name(name) {
+        Ok(entry) => entry,
+        Err(ZipError::FileNotFound) => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
     let declared = entry.size();
     if declared > options.limits.max_unpacked_part_bytes {
         return Err(Error::LimitExceeded {
@@ -365,10 +404,10 @@ fn open_part<'a, R: Read + Seek>(
             max: options.limits.max_unpacked_part_bytes,
         });
     }
-    Ok(BufReader::with_capacity(
+    Ok(Some(BufReader::with_capacity(
         options.read_buffer_size,
         LimitedReader::new(entry, options.limits.max_unpacked_part_bytes),
-    ))
+    )))
 }
 
 /// Guards against decompressed data exceeding the configured limit, even if
@@ -523,6 +562,41 @@ mod tests {
         assert!(
             matches!(err, Error::UnknownSheet { index: 7, count: 1 }),
             "got {err:?}"
+        );
+    }
+
+    #[test]
+    fn streaming_mode_matches_in_memory() {
+        let options = Options {
+            shared_strings: SharedStringsMode::Streaming,
+            ..Options::default()
+        };
+        let mut workbook = Workbook::open_with(std::io::Cursor::new(fixture()), options).unwrap();
+        let mut out = Vec::new();
+        workbook.export_sheet(0, &mut out).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "origin_latitude,origin_longitude\n10.123,-20.456\n"
+        );
+    }
+
+    #[test]
+    fn for_each_shared_string_feeds_custom_resolvers() {
+        let mut workbook = Workbook::open(std::io::Cursor::new(fixture())).unwrap();
+        let mut seen = Vec::new();
+        workbook
+            .for_each_shared_string(|s| {
+                seen.push(s.to_uppercase());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(seen, ["ORIGIN_LATITUDE", "ORIGIN_LONGITUDE"]);
+        workbook.with_shared_strings(Box::new(InMemorySharedStrings::from_table(seen)));
+        let mut out = Vec::new();
+        workbook.export_sheet(0, &mut out).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "ORIGIN_LATITUDE,ORIGIN_LONGITUDE\n10.123,-20.456\n"
         );
     }
 

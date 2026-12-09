@@ -1,5 +1,38 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `StreamingSharedStrings` - a `Read + Seek` shared-string resolver. Strings
+  are decoded once and spilled to a store (a temporary `SpillFile` by
+  default, or any `Read + Write + Seek`); only a 4-byte offset per string
+  stays in memory, and lookups seek + read on demand with an adaptive
+  read-ahead window. On a 200 MB string table, peak RSS drops from ~219 MB to
+  ~8 MB (see [BENCHMARKS.md](BENCHMARKS.md)).
+- `SharedStringsMode` and `Options::shared_strings` - choose `InMemory`
+  (default, unchanged behaviour) or `Streaming`.
+- `Workbook::for_each_shared_string` - streams every shared string in index
+  order, with limits applied; the building block for custom resolvers.
+- `SpillFile` - self-deleting temporary file used as the default store.
+- `xcsv export --low-memory` - CLI switch for streaming mode.
+- `examples/disk_resolver.rs` - a fully disk-backed custom resolver.
+- `gen_xlsx --random-refs` and `bench_convert --stream` for benchmarking.
+
+### Changed
+
+- `Options` has a new public field (`shared_strings`). Code that builds
+  `Options` with `..Options::default()` is unaffected; exhaustive struct
+  literals must add the field.
+
+### Fixed
+
+- `xcsv export --delimiter` was parsed but ignored; it is now applied.
+- Self-closing `<si/>` shared-string entries are now counted, so they no
+  longer shift the indexes of every following string.
+- The shared-string size limit is now enforced while an entry is being
+  accumulated, not only once it is complete.
+
 ## [0.2.1] — 2026-12-03
 
 Docs-only refresh: neutralized README (removed the calamine comparison),

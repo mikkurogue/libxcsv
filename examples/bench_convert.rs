@@ -4,8 +4,11 @@
 //! Usage:
 //!
 //! ```text
-//! cargo run --release --example bench_convert -- <file.xlsx> [--write out.csv]
+//! cargo run --release --example bench_convert -- <file.xlsx> [--write out.csv] [--stream]
 //! ```
+//!
+//! `--stream` uses `SharedStringsMode::Streaming` (strings spilled to a
+//! temporary file) instead of the default in-memory table.
 //!
 //! Peak RSS is read from `/proc/self/status` (`VmHWM`), so it reflects the
 //! whole process high-water mark, including ZIP decompression and the
@@ -40,15 +43,26 @@ fn main() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
     let path = args
         .next()
-        .ok_or_else(|| anyhow::anyhow!("usage: bench_convert <file.xlsx> [--write out.csv]"))?;
-    let out_path = args.next().is_some_and(|a| a == "--write").then(|| args.next().expect("--write requires a path"));
+        .ok_or_else(|| anyhow::anyhow!("usage: bench_convert <file.xlsx> [--write out.csv] [--stream]"))?;
+    let mut out_path = None;
+    let mut mode = libxcsv::SharedStringsMode::InMemory;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--write" => out_path = Some(args.next().expect("--write requires a path")),
+            "--stream" => mode = libxcsv::SharedStringsMode::Streaming,
+            other => anyhow::bail!("unknown argument: {other}"),
+        }
+    }
 
     let rss_before = peak_rss_kib().unwrap_or(0);
     let start = Instant::now();
 
     let file = std::fs::File::open(&path)?;
-    let mut workbook =
-        libxcsv::Workbook::open(std::io::BufReader::new(file))?;
+    let options = libxcsv::Options {
+        shared_strings: mode,
+        ..libxcsv::Options::default()
+    };
+    let mut workbook = libxcsv::Workbook::open_with(std::io::BufReader::new(file), options)?;
 
     let (bytes, rows_written_to) = match out_path {
         Some(out) => {
@@ -66,8 +80,9 @@ fn main() -> anyhow::Result<()> {
 
     let elapsed = start.elapsed();
     println!(
-        "file={} elapsed_ms={} bytes={} rows_written_to={} peak_rss_kib={} (delta_kib={})",
+        "file={} mode={:?} elapsed_ms={} bytes={} rows_written_to={} peak_rss_kib={} (delta_kib={})",
         path,
+        mode,
         elapsed.as_millis(),
         bytes,
         rows_written_to,

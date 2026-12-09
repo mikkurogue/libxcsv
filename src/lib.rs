@@ -38,7 +38,10 @@ mod workbook;
 mod worksheet;
 
 pub use error::{Error, Result};
-pub use shared_strings::{InMemorySharedStrings, SharedStringResolver};
+pub use shared_strings::{
+    InMemorySharedStrings, SharedStringResolver, SharedStringsMode, SpillFile,
+    StreamingSharedStrings, StreamingSharedStringsBuilder,
+};
 pub use styles::StyleInfo;
 pub use workbook::{export_xlsx_to_path, Limits, Options, SheetInfo, Workbook};
 
