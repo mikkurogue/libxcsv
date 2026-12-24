@@ -7,6 +7,7 @@
 //! `sharedStrings.xml` and `styles.xml` are loaded lazily on the first export
 //! and cached, so listing sheets never pays for them.
 
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -360,6 +361,31 @@ impl<R: Read + Seek> Workbook<R> {
         )
     }
 
+    /// Unique CSV filenames in worksheet order. When sheet names normalize to
+    /// the same stem, append a numeric suffix without taking another sheet's stem.
+    pub fn csv_filenames(&self) -> Vec<String> {
+        let stems: Vec<String> = self
+            .sheets()
+            .iter()
+            .map(|sheet| crate::to_lowercase_filename(&sheet.name))
+            .collect();
+        let reserved: HashSet<&str> = stems.iter().map(String::as_str).collect();
+        let mut used = HashSet::new();
+        stems
+            .iter()
+            .map(|stem| {
+                let mut name = stem.clone();
+                let mut suffix = 2;
+                while used.contains(&name) || (&name != stem && reserved.contains(name.as_str())) {
+                    name = format!("{stem}_{suffix}");
+                    suffix += 1;
+                }
+                used.insert(name.clone());
+                format!("{name}.csv")
+            })
+            .collect()
+    }
+
     /// Exports the worksheet at `index` to a CSV file at `path`.
     pub fn export_sheet_to_path(&mut self, index: usize, path: &Path) -> Result<()> {
         let file = File::create(path)?;
@@ -476,7 +502,7 @@ impl<R: Read> Read for LimitedReader<R> {
 ///
 /// Convenience wrapper over [`Workbook::open`] and
 /// [`Workbook::export_sheet_to_path`]; it maintains no separate conversion
-/// implementation. Filenames are derived via [`crate::to_lowercase_filename`].
+/// implementation. Filenames are derived via [`Workbook::csv_filenames`].
 pub fn export_xlsx_to_path(
     input_path: impl AsRef<Path>,
     out_dir: impl AsRef<Path>,
@@ -491,10 +517,10 @@ pub fn export_xlsx_to_path(
     };
     let mut workbook = Workbook::open_with(BufReader::new(file), options)?;
 
-    let names: Vec<String> = workbook.sheets().iter().map(|s| s.name.clone()).collect();
+    let names = workbook.csv_filenames();
     let mut written = Vec::with_capacity(names.len());
     for (index, name) in names.iter().enumerate() {
-        let out_path = out_dir.join(format!("{}.csv", crate::to_lowercase_filename(name)));
+        let out_path = out_dir.join(name);
         workbook.export_sheet_to_path(index, &out_path)?;
         written.push(out_path);
     }

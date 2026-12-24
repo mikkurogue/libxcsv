@@ -225,6 +225,7 @@ xcsv input.xlsx export -o out/ --low-memory
 
 Behaviour notes:
 
+- Sheet names that normalize to the same CSV filename receive numeric suffixes so each sheet is exported separately
 - The output matches `qsv excel` byte for byte, apart from the two cases below. `tests/qsv_parity.rs` checks it, also against your own workbooks
 - Dates are written as `2023-01-01`, with a time only when the cell has one (`2023-01-01 08:30:00`). Excel dates have no time zone, so none is written
 - Elapsed time (`[h]:mm`) is written as an ISO 8601 duration (`PT129600S`)

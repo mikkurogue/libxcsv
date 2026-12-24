@@ -8,7 +8,7 @@ use tracing::{debug, info, instrument};
 use tracing_subscriber::{EnvFilter, fmt, prelude::*};
 
 // Import from the library
-use libxcsv::{Options, SharedStringsMode, Workbook, to_lowercase_filename};
+use libxcsv::{Options, SharedStringsMode, Workbook};
 
 #[derive(Parser, Debug)]
 #[command(name = "xcsv", author, version, about = "Convert XLSX sheets to CSV", long_about = None)]
@@ -120,9 +120,11 @@ fn main() -> Result<()> {
             info!(out_dir = %out_dir.display(), delimiter = ?char::from(delimiter), sheet_count = sheet_names.len(), "Exporting sheets");
             std::fs::create_dir_all(&out_dir).context("create output directory")?;
 
-            for (index, name) in sheet_names.iter().enumerate() {
+            for (index, (name, filename)) in
+                sheet_names.iter().zip(workbook.csv_filenames()).enumerate()
+            {
                 debug!(sheet_name = %name, "Exporting sheet");
-                let out_path = out_dir.join(format!("{}.csv", to_lowercase_filename(name)));
+                let out_path = out_dir.join(filename);
                 workbook
                     .export_sheet_to_path(index, &out_path)
                     .with_context(|| format!("exporting sheet {}", name))?;

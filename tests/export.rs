@@ -72,3 +72,61 @@ fn test_export_command() {
     let expected_content = "origin_latitude,origin_longitude\n10.123,-20.456\n";
     assert_eq!(csv_content, expected_content);
 }
+
+#[test]
+fn export_keeps_sheets_with_colliding_filenames() {
+    let dir = tempdir().unwrap();
+    let input = dir.path().join("book.xlsx");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&input).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    let names = ["Sales Report", "Sales_Report", "Sales_Report_2"];
+    let sheets: String = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let n = i + 1;
+            format!(r#"<sheet name="{name}" sheetId="{n}" r:id="rId{n}"/>"#)
+        })
+        .collect();
+    let rels: String = (1..=names.len())
+        .map(|n| format!(r#"<Relationship Id="rId{n}" Target="worksheets/sheet{n}.xml"/>"#))
+        .collect();
+    zip.start_file("xl/workbook.xml", options).unwrap();
+    write!(zip, r#"<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>{sheets}</sheets></workbook>"#).unwrap();
+    zip.start_file("xl/_rels/workbook.xml.rels", options)
+        .unwrap();
+    write!(zip, "<Relationships>{rels}</Relationships>").unwrap();
+    for n in 1..=names.len() {
+        zip.start_file(format!("xl/worksheets/sheet{n}.xml"), options)
+            .unwrap();
+        write!(zip, r#"<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>id</t></is></c></row><row r="2"><c r="A2"><v>{n}</v></c></row></sheetData></worksheet>"#).unwrap();
+    }
+    zip.finish().unwrap();
+
+    let cli_dir = dir.path().join("cli");
+    Command::new(env!("CARGO_BIN_EXE_xcsv"))
+        .arg(&input)
+        .arg("export")
+        .arg("--out-dir")
+        .arg(&cli_dir)
+        .assert()
+        .success();
+    let lib_dir = dir.path().join("lib");
+    fs::create_dir(&lib_dir).unwrap();
+    let paths = libxcsv::export_xlsx_to_path(&input, &lib_dir, b',').unwrap();
+    let expected = [
+        ("sales_report.csv", 1),
+        ("sales_report_3.csv", 2),
+        ("sales_report_2.csv", 3),
+    ];
+    assert_eq!(paths, expected.map(|(name, _)| lib_dir.join(name)));
+    for out in [&cli_dir, &lib_dir] {
+        assert_eq!(fs::read_dir(out).unwrap().count(), 3);
+        for (name, value) in expected {
+            assert_eq!(
+                fs::read_to_string(out.join(name)).unwrap(),
+                format!("id\n{value}\n")
+            );
+        }
+    }
+}
